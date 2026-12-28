@@ -2,6 +2,7 @@
 mod jvm;
 mod modrinth;
 mod mods;
+mod official;
 mod update;
 
 use anyhow::Context as _;
@@ -294,8 +295,11 @@ impl App {
             Tab::Play => {
                 hero(ui, &self.mc);
                 let w = ui.available_width();
-                ui.add_enabled_ui(false, |ui| btn(ui, "SPIELEN", w, 64.0, true));
-                ui.label("Der Spielstart folgt nach dem Microsoft-Login.");
+                if btn(ui, "SPIELEN", w, 64.0, true).clicked() && idle {
+                    let mc = self.mc.clone();
+                    self.run(ctx, move |a| official::play(&a, &mc).map(Msg::Status));
+                }
+                ui.label("Anmeldung und Start laufen über den offiziellen Minecraft Launcher.");
                 let mut go = None;
                 let mut sync = false;
                 ui.horizontal(|ui| {
@@ -357,8 +361,8 @@ impl App {
             Tab::Settings => {
                 card(ui, |ui| {
                     ui.label(RichText::new("Accounts").size(18.0).color(TEXT));
-                    ui.label("Kein Account angemeldet. Anmelden, Abmelden und mehrere Accounts folgen, sobald Microsoft die App freigeschaltet hat.");
-                    ui.add_enabled_ui(false, |ui| btn(ui, "Account hinzufügen", 0.0, 38.0, false));
+                    ui.label("Anmelden, abmelden und Accounts wechseln kannst du im offiziellen Minecraft Launcher.");
+                    ui.label("Vexil ist kein offizielles Minecraft-Produkt und nicht mit Mojang oder Microsoft verbunden.");
                 });
                 card(ui, |ui| {
                     ui.label(RichText::new("Launcher").size(18.0).color(TEXT));
