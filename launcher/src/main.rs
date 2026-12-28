@@ -10,9 +10,9 @@ use modrinth::{Hit, Modrinth};
 use std::sync::mpsc::{channel, Receiver};
 
 const SAGE: Color32 = Color32::from_rgb(0x9b, 0xc4, 0x82);
-const BG: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0c);
-const CARD: Color32 = Color32::from_rgb(0x12, 0x12, 0x15);
-const LINE: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x24);
+const BG: Color32 = Color32::from_rgb(0x0d, 0x0f, 0x1a);
+const CARD: Color32 = Color32::from_rgb(0x17, 0x1a, 0x2a);
+const LINE: Color32 = Color32::from_rgb(0x28, 0x2d, 0x44);
 const TEXT: Color32 = Color32::from_rgb(0xf4, 0xf4, 0xf6);
 const MUTE: Color32 = Color32::from_rgb(0xa1, 0xa1, 0xaa);
 const LOGO: &[u8] = include_bytes!("../assets/logo.png");
@@ -57,6 +57,73 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
 
+fn accent(tab: Tab) -> Color32 {
+    match tab {
+        Tab::Play => SAGE,
+        Tab::Mods => Color32::from_rgb(0x5b, 0xb8, 0xf5),
+        Tab::Versions => Color32::from_rgb(0xa7, 0x8b, 0xfa),
+        Tab::Friends => Color32::from_rgb(0xf4, 0x72, 0xb6),
+        Tab::Cosmetics => Color32::from_rgb(0xfb, 0xbf, 0x24),
+        Tab::Settings => Color32::from_rgb(0x2d, 0xd4, 0xbf),
+    }
+}
+
+/// Abgerundete Fläche mit Farbverlauf von oben nach unten.
+fn gradient(p: &egui::Painter, r: egui::Rect, rad: f32, top: Color32, bottom: Color32) {
+    let color = |y: f32| mix(top, bottom, ((y - r.top()) / r.height()).clamp(0.0, 1.0));
+    let mut m = egui::Mesh::default();
+    m.colored_vertex(r.center(), color(r.center().y));
+    let corners = [
+        (r.right() - rad, r.bottom() - rad), (r.left() + rad, r.bottom() - rad),
+        (r.left() + rad, r.top() + rad), (r.right() - rad, r.top() + rad),
+    ];
+    for (i, (x, y)) in corners.into_iter().enumerate() {
+        for step in 0..=6 {
+            let a = (i as f32 + step as f32 / 6.0) * std::f32::consts::FRAC_PI_2;
+            let at = pos2(x + rad * a.cos(), y + rad * a.sin());
+            m.colored_vertex(at, color(at.y));
+        }
+    }
+    for i in 0..28 {
+        m.add_triangle(0, 1 + i, 1 + (i + 1) % 28);
+    }
+    p.add(egui::Shape::mesh(m));
+}
+
+/// Startbild: Abendhimmel, Sonne und eine eigene Blocklandschaft.
+fn hero(ui: &mut egui::Ui, version: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), Sense::hover());
+    let p = ui.painter();
+    gradient(p, r, 22.0, Color32::from_rgb(0x3b, 0x2f, 0x7a), Color32::from_rgb(0xe0, 0x7a, 0x5f));
+    p.circle_filled(pos2(r.right() - 90.0, r.top() + 62.0), 30.0, Color32::from_rgb(0xff, 0xd1, 0x66));
+    let columns = ((r.width() - 40.0) / 24.0) as usize;
+    let w = (r.width() - 40.0) / columns as f32;
+    for i in 0..columns {
+        let h = 24.0 + ((i * 7 + i / 3) % 5) as f32 * 9.0;
+        let x = r.left() + 20.0 + i as f32 * w;
+        let block = egui::Rect::from_min_max(pos2(x, r.bottom() - h), pos2(x + w + 0.5, r.bottom()));
+        p.rect_filled(block, 0.0, Color32::from_rgb(0x24, 0x4a, 0x3a));
+        p.rect_filled(egui::Rect::from_min_size(block.min, vec2(w + 0.5, 7.0)), 0.0, SAGE);
+    }
+    let at = r.left_top() + vec2(28.0, 26.0);
+    p.text(at, Align2::LEFT_TOP, "VEXIL CLIENT", FontId::proportional(14.0), TEXT);
+    p.text(at + vec2(0.0, 22.0), Align2::LEFT_TOP, format!("Minecraft {version}"), FontId::proportional(36.0), Color32::WHITE);
+    p.text(at + vec2(0.0, 68.0), Align2::LEFT_TOP, "Fabric · Java 21", FontId::proportional(15.0), TEXT);
+}
+
+/// Farbige Kachel, die beim Überfahren leicht angehoben wird.
+fn tile(ui: &mut egui::Ui, width: f32, title: &str, sub: &str, color: Color32) -> egui::Response {
+    let (r, res) = ui.allocate_exact_size(vec2(width, 96.0), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(res.id, res.hovered(), 0.15);
+    let down = if res.is_pointer_button_down_on() { 3.0 } else { 0.0 };
+    let body = r.shrink(down).translate(vec2(0.0, -4.0 * hover));
+    let p = ui.painter();
+    gradient(p, body, 18.0, mix(CARD, color, 0.45 + 0.2 * hover), mix(CARD, color, 0.12));
+    p.text(body.left_top() + vec2(16.0, 20.0), Align2::LEFT_TOP, title, FontId::proportional(18.0), Color32::WHITE);
+    p.text(body.left_top() + vec2(16.0, 52.0), Align2::LEFT_TOP, sub, FontId::proportional(13.0), TEXT);
+    res
+}
+
 /// Runder Button mit Hover-, Druck- und Wellen-Animation. Breite 0 = passend zum Text.
 fn btn(ui: &mut egui::Ui, text: &str, width: f32, height: f32, primary: bool) -> egui::Response {
     let font = FontId::proportional(if height > 50.0 { 26.0 } else { 15.0 });
@@ -71,7 +138,7 @@ fn btn(ui: &mut egui::Ui, text: &str, width: f32, height: f32, primary: bool) ->
     let (base, over, fg) = if primary {
         (SAGE, Color32::from_rgb(0xb2, 0xd6, 0x9b), BG)
     } else {
-        (LINE, Color32::from_rgb(0x2c, 0x2c, 0x35), TEXT)
+        (mix(LINE, ui.visuals().hyperlink_color, 0.25), mix(LINE, ui.visuals().hyperlink_color, 0.45), TEXT)
     };
     ui.painter().rect_filled(body, body.height() / 2.0, mix(base, over, hover));
     let now = ui.input(|i| i.time);
@@ -92,11 +159,15 @@ fn btn(ui: &mut egui::Ui, text: &str, width: f32, height: f32, primary: bool) ->
 }
 
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::none().fill(CARD).stroke(Stroke::new(1.0, LINE)).rounding(18.0).inner_margin(20.0)
+    let color = ui.visuals().hyperlink_color;
+    let shown = egui::Frame::none().fill(CARD).stroke(Stroke::new(1.0, mix(LINE, color, 0.35))).rounding(18.0).inner_margin(20.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui);
         });
+    let r = shown.response.rect;
+    let stripe = egui::Rect::from_min_max(pos2(r.left() + 7.0, r.top() + 18.0), pos2(r.left() + 11.0, r.bottom() - 18.0));
+    ui.painter().rect_filled(stripe, 2.0, color);
 }
 
 fn entry(ui: &mut egui::Ui, title: &str, tag: &str, text: &str) {
@@ -104,7 +175,7 @@ fn entry(ui: &mut egui::Ui, title: &str, tag: &str, text: &str) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(title).size(18.0).color(TEXT));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(tag).small().color(SAGE));
+                ui.label(RichText::new(tag).small().color(ui.visuals().hyperlink_color));
             });
         });
         ui.label(text);
@@ -151,6 +222,7 @@ impl eframe::App for App {
 
         let side = egui::Frame::none().fill(CARD).inner_margin(14.0);
         egui::SidePanel::left("nav").exact_width(210.0).resizable(false).frame(side).show(ctx, |ui| {
+            gradient(ui.painter(), ui.max_rect().expand(14.0), 0.0, mix(CARD, accent(self.tab), 0.16), CARD);
             ui.vertical_centered(|ui| {
                 ui.add(egui::Image::new(&self.logo).max_height(80.0));
                 ui.label(RichText::new("V E X I L").size(18.0).color(TEXT));
@@ -170,17 +242,23 @@ impl eframe::App for App {
             if let Some((_, _, (r, _))) = items.iter().find(|i| i.0 == self.tab) {
                 let y = ui.ctx().animate_value_with_time(egui::Id::new("nav"), r.top(), 0.2);
                 let mark = egui::Rect::from_min_size(pos2(r.left(), y), r.size());
-                ui.painter().rect_filled(mark, 20.0, SAGE.gamma_multiply(0.18));
+                ui.painter().rect_filled(mark, 20.0, accent(self.tab).gamma_multiply(0.22));
             }
             for (tab, name, (rect, res)) in &items {
                 let hover = ui.ctx().animate_bool_with_time(res.id, res.hovered(), 0.15);
-                let color = if *tab == self.tab { SAGE } else { mix(MUTE, TEXT, hover) };
-                let at = pos2(rect.left() + 18.0 + hover * 4.0, rect.center().y);
+                let color = if *tab == self.tab { Color32::WHITE } else { mix(MUTE, TEXT, hover) };
+                let icon = egui::Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(24.0, 24.0));
+                ui.painter().rect_filled(icon.expand(hover * 2.0), 8.0, accent(*tab));
+                ui.painter().text(icon.center(), Align2::CENTER_CENTER, &name[..1], FontId::proportional(14.0), BG);
+                let at = pos2(rect.left() + 44.0 + hover * 4.0, rect.center().y);
                 ui.painter().text(at, Align2::LEFT_CENTER, *name, FontId::proportional(16.0), color);
             }
         });
 
         egui::CentralPanel::default().show(ctx, |ui| {
+            let tint = accent(self.tab);
+            gradient(ui.painter(), ui.max_rect().expand(8.0), 0.0, mix(BG, tint, 0.22), BG);
+            ui.visuals_mut().hyperlink_color = tint;
             let area = ui.available_rect_before_wrap();
             let width = (area.width() - 48.0).min(720.0);
             let column = egui::Rect::from_center_size(area.center(), vec2(width, area.height()));
@@ -192,7 +270,7 @@ impl eframe::App for App {
                     ui.set_opacity(t);
                     ui.add_space(24.0 + (1.0 - t) * 14.0);
                     let title = TABS.iter().find(|i| i.0 == self.tab).map_or("", |i| i.1);
-                    ui.heading(RichText::new(title).color(TEXT));
+                    ui.heading(RichText::new(title).color(accent(self.tab)));
                     ui.add_space(8.0);
                     if let Some(r) = self.update.clone() {
                         let text = format!("Update {} installieren", r.tag_name);
@@ -213,13 +291,28 @@ impl eframe::App for App {
 impl App {
     fn page(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, idle: bool) {
         match self.tab {
-            Tab::Play => card(ui, |ui| {
-                ui.label(RichText::new(format!("Minecraft {} · Fabric", self.mc)).size(20.0).color(TEXT));
-                ui.add_space(12.0);
+            Tab::Play => {
+                hero(ui, &self.mc);
                 let w = ui.available_width();
-                ui.add_enabled_ui(false, |ui| btn(ui, "SPIELEN", w, 68.0, true));
+                ui.add_enabled_ui(false, |ui| btn(ui, "SPIELEN", w, 64.0, true));
                 ui.label("Der Spielstart folgt nach dem Microsoft-Login.");
-            }),
+                let mut go = None;
+                let mut sync = false;
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - 2.0 * ui.spacing().item_spacing.x) / 3.0;
+                    if tile(ui, w, "Mods", "Auf Modrinth suchen", accent(Tab::Mods)).clicked() { go = Some(Tab::Mods); }
+                    sync = tile(ui, w, "Core-Mods", "Jetzt synchronisieren", accent(Tab::Versions)).clicked();
+                    if tile(ui, w, "Cosmetics", "Bald verfügbar", accent(Tab::Cosmetics)).clicked() { go = Some(Tab::Cosmetics); }
+                });
+                if let Some(tab) = go {
+                    self.tab = tab;
+                    self.since = ui.input(|i| i.time);
+                }
+                if sync && idle {
+                    let mc = self.mc.clone();
+                    self.run(ctx, move |a| mods::sync_core(&a, &mc).map(Msg::Status));
+                }
+            }
             Tab::Mods => {
                 ui.horizontal(|ui| {
                     let field = egui::TextEdit::singleline(&mut self.query)
