@@ -1,0 +1,30 @@
+name: Windows-Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          "VEXIL_VERSION=$v" >> $env:GITHUB_ENV
+      - run: cargo build --release -p vexil-launcher --target x86_64-pc-windows-msvc
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - run: choco install innosetup --version=6.3.3 -y --allow-downgrade --no-progress
+      - run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:VEXIL_VERSION" installer\vexil.iss
+      - if: github.ref_type == 'tag'
+        run: gh release create $env:GITHUB_REF_NAME Vexil-Setup.exe --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v6
+        with:
+          name: Vexil-Setup
+          path: Vexil-Setup.exe
